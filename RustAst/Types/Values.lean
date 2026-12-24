@@ -1,12 +1,16 @@
 /-!
-  `RustAst.NonEmptyString`: self-contained non-empty string type with decidable equality
-  and lawful `BEq`.
+  `RustAst.Types.Values`: validated atomic value wrappers.
+
+  `NonEmptyString` is a self-contained non-empty string type with a private
+  constructor, compile-time literal construction (`ofLiteral`), total runtime
+  parsing (`parse`), decidable equality, and lawful `BEq`.
 -/
 
 namespace RustAst
 
 /-- A `String` guaranteed to be non-empty. -/
 structure NonEmptyString where
+  private mk ::
   val : String
   ne_empty : val ≠ ""
 

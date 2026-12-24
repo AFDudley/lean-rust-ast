@@ -1,3 +1,3 @@
-import RustAst.NonEmptyString
+import RustAst.Types.Values
 import RustAst.Ast
 import RustAst.Cert

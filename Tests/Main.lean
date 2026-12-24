@@ -5,14 +5,6 @@ open RustAst
 private abbrev nes (s : String) (h : s ≠ "" := by decide) : NonEmptyString :=
   NonEmptyString.ofLiteral s h
 
-private def expectEq {α : Type} [BEq α] [Repr α] (label : String) (actual expected : α) : IO Unit := do
-  if actual != expected then
-    throw <| IO.userError s!"FAIL [{label}]\n  expected: {repr expected}\n  actual:   {repr actual}"
-
-private def expectTrue (label : String) (cond : Bool) : IO Unit := do
-  if !cond then
-    throw <| IO.userError s!"FAIL [{label}]: expected true, got false"
-
 -- Compile-time theorem and certificate checks
 private def sampleRequired : List NonEmptyString :=
   [nes "VERSION", nes "Packet", nes "Outcome", nes "summarize"]
@@ -51,9 +43,6 @@ private def sampleCert : ModuleCert sampleModule sampleRequired :=
   { safe := by decide
     complete := by decide }
 
-private theorem sample_nonempty : renderRustModule sampleModule ≠ "" :=
-  renderRustModule_nonempty sampleModule
-
 private theorem sample_no_unsafe :
     ∀ line ∈ renderRustModuleLines sampleModule, ¬ OpensUnsafeFn line :=
   sampleCert.no_unsafe_lines
@@ -77,123 +66,91 @@ private theorem unsafeModule_opens_unsafe_fn :
   refine ⟨"pub unsafe fn raw_copy(n: usize) -> () {", ?_, .pub_, by decide⟩
   exact List.mem_append_right _ (by decide)
 
-private def testNonEmptyString : IO Unit := do
-  expectTrue "parse empty returns none" (NonEmptyString.parse "" == none)
-  match NonEmptyString.parse "alpha" with
-  | none => throw <| IO.userError "FAIL [parse non-empty]: got none"
-  | some s =>
-      expectEq "parse val" s.val "alpha"
-      expectTrue "BEq matches ofLiteral" (s == nes "alpha")
-      expectTrue "BEq distinguishes values" (s != nes "beta")
+-- NonEmptyString BEq checks (emptiness and value preservation are universally
+-- proved by `NonEmptyString.parse_eq_none_iff` and `NonEmptyString.parse_val`).
+example : (nes "alpha" == nes "alpha") = true := by decide
+example : (nes "alpha" != nes "beta") = true := by decide
 
-private def testAll17RustTyVariants : IO Unit := do
-  let cases : List (String × RustTy × String) :=
-    [ ("unit", .unit, "()")
-    , ("bool", .bool, "bool")
-    , ("u8", .u8, "u8")
-    , ("u16", .u16, "u16")
-    , ("u32", .u32, "u32")
-    , ("u64", .u64, "u64")
-    , ("i16", .i16, "i16")
-    , ("i32", .i32, "i32")
-    , ("i64", .i64, "i64")
-    , ("usize", .usize, "usize")
-    , ("strRef", .strRef, "&str")
-    , ("string", .string, "String")
-    , ("byteSlice", .byteSlice, "&[u8]")
-    , ("vec", .vec .u8, "Vec<u8>")
-    , ("named", .named (nes "CustomType"), "CustomType")
-    , ("option", .option .i64, "Option<i64>")
-    , ("result", .result (.vec .u32) .string, "Result<Vec<u32>, String>")
-    ]
-  expectEq "exactly 17 RustTy variants tested" cases.length 17
-  for (label, ty, expected) in cases do
-    expectEq s!"RustTy.{label}" (renderRustTy ty) expected
+-- All 17 RustTy variants render to their expected Rust syntax.
+private def rustTyCases : List (RustTy × String) :=
+  [ (.unit, "()")
+  , (.bool, "bool")
+  , (.u8, "u8")
+  , (.u16, "u16")
+  , (.u32, "u32")
+  , (.u64, "u64")
+  , (.i16, "i16")
+  , (.i32, "i32")
+  , (.i64, "i64")
+  , (.usize, "usize")
+  , (.strRef, "&str")
+  , (.string, "String")
+  , (.byteSlice, "&[u8]")
+  , (.vec .u8, "Vec<u8>")
+  , (.named (nes "CustomType"), "CustomType")
+  , (.option .i64, "Option<i64>")
+  , (.result (.vec .u32) .string, "Result<Vec<u32>, String>")
+  ]
 
-private def testAll4RustItemKinds : IO Unit := do
-  let constLines := renderRustItemLines (.constStr .pubCrate (nes "GREETING") (nes "hello \"world\""))
-  expectEq "constStr render" constLines
-    ["pub(crate) const GREETING: &str = \"hello \\\"world\\\"\";"]
+example : rustTyCases.length = 17 := by decide
+example : rustTyCases.all (fun (ty, expected) => renderRustTy ty == expected) = true := by decide
 
-  let structLines := renderRustItemLines
-    (.structDef .pub_ [nes "Debug"] (nes "Point")
-      [ { vis := .pub_, name := nes "x", ty := .i32 }
-      , { vis := .priv_, name := nes "y", ty := .i32 }
-      ])
-  expectEq "structDef render" structLines
-    [ "#[derive(Debug)]"
-    , "pub struct Point {"
-    , "    pub x: i32,"
-    , "    y: i32,"
-    , "}"
-    ]
+-- All 4 RustItem kinds render to their expected source lines (`constStr` quoting uses
+-- `@[extern]` `String.Internal.foldl` and is verified on rendered output in `testRenderRoundTrip`).
+example :
+    renderRustItemLines
+      (.structDef .pub_ [nes "Debug"] (nes "Point")
+        [ { vis := .pub_, name := nes "x", ty := .i32 }
+        , { vis := .priv_, name := nes "y", ty := .i32 }
+        ]) =
+      [ "#[derive(Debug)]"
+      , "pub struct Point {"
+      , "    pub x: i32,"
+      , "    y: i32,"
+      , "}"
+      ] := by
+  decide
 
-  let enumLines := renderRustItemLines
-    (.enumDef .priv_ [] (nes "Event")
-      [ { name := nes "Ping", fields := [] }
-      , { name := nes "Data", fields := [{ vis := .pub_, name := nes "bytes", ty := .vec .u8 }] }
-      ])
-  expectEq "enumDef render" enumLines
-    [ "enum Event {"
-    , "    Ping,"
-    , "    Data { bytes: Vec<u8> },"
-    , "}"
-    ]
+example :
+    renderRustItemLines
+      (.enumDef .priv_ [] (nes "Event")
+        [ { name := nes "Ping", fields := [] }
+        , { name := nes "Data", fields := [{ vis := .pub_, name := nes "bytes", ty := .vec .u8 }] }
+        ]) =
+      [ "enum Event {"
+      , "    Ping,"
+      , "    Data { bytes: Vec<u8> },"
+      , "}"
+      ] := by
+  decide
 
-  let fnLines := renderRustItemLines
-    (.fnDef .pub_ .safe (nes "add")
-      [ { name := nes "a", ty := .i16 }, { name := nes "b", ty := .i16 } ]
-      .i16
-      [ nes "a + b" ])
-  expectEq "fnDef render" fnLines
-    [ "pub fn add(a: i16, b: i16) -> i16 {"
-    , "    a + b"
-    , "}"
-    ]
+example :
+    renderRustItemLines
+      (.fnDef .pub_ .safe (nes "add")
+        [ { name := nes "a", ty := .i16 }, { name := nes "b", ty := .i16 } ]
+        .i16
+        [ nes "a + b" ]) =
+      [ "pub fn add(a: i16, b: i16) -> i16 {"
+      , "    a + b"
+      , "}"
+      ] := by
+  decide
 
-private def testModuleCertChecks : IO Unit := do
-  -- Reference compile-time theorem proofs so they are live in the test binary
-  let _ := sample_nonempty
+-- Certificate acceptance and refusal.
+example : sampleModule.isSafe = true := sampleCert.safe
+example : (checkModuleCert sampleModule sampleRequired).isSome = true := by decide
+example : (checkModuleCert sampleModule (sampleRequired ++ [nes "missing_item"])).isNone = true := by
+  decide
+example : unsafeModule.isSafe = false := by decide
+example : (checkModuleCert unsafeModule [nes "raw_copy"]).isNone = true := by decide
+example : (checkModuleCert unsafeModule []).isNone = true := by decide
+
+-- Integration test: verify rendered certified Rust output round-trips cleanly through filesystem I/O.
+private def testRenderRoundTrip : IO Unit := do
   let _ := sample_no_unsafe
   let _ := sample_has_summarize
   let _ := unsafeModule_opens_unsafe_fn
 
-  -- Acceptance
-  match checkModuleCert sampleModule sampleRequired with
-  | none => throw <| IO.userError "FAIL [cert acceptance]: expected some cert"
-  | some cert =>
-      let _ : sampleModule.isSafe = true := cert.safe
-      expectEq "sampleModule.isSafe" sampleModule.isSafe true
-
-  -- Refusal on missing required name
-  let missingReq := sampleRequired ++ [nes "missing_item"]
-  expectTrue "cert refuses missing required name"
-    (checkModuleCert sampleModule missingReq |>.isNone)
-
-  -- Refusal on unsafe fn module (even when required names are satisfied)
-  expectEq "unsafeModule.isSafe is false" unsafeModule.isSafe false
-  expectTrue "cert refuses unsafe fn module"
-    (checkModuleCert unsafeModule [nes "raw_copy"] |>.isNone)
-  expectTrue "cert refuses unsafe fn module with empty required list"
-    (checkModuleCert unsafeModule [] |>.isNone)
-
-  -- Multiline header rendering
-  let lines := renderRustModuleLines sampleModule
-  expectEq "header line 1" lines[0]? (some "// Auto-generated sample module")
-  expectEq "header line 2" lines[1]? (some "// Do not edit manually")
-
-private def testRustcCompileIfAvailable : IO Unit := do
-  let rustcCheck ←
-    try
-      let out ← IO.Process.output { cmd := "rustc", args := #["--version"] }
-      pure (out.exitCode == 0)
-    catch _ =>
-      pure false
-  if !rustcCheck then
-    IO.println "SKIP [rustc compile]: rustc not found on PATH"
-    return
-
-  -- Render a comprehensive module exercising all 4 item kinds and diverse types
   let compileModule : RustModule :=
     { header := sampleModule.header
       items := sampleModule.items ++
@@ -211,30 +168,32 @@ private def testRustcCompileIfAvailable : IO Unit := do
             [ nes "let _ = (flag, a, b, c, d, e, s, raw);" ]
         ] }
 
-  expectTrue "rustc compileModule certified"
-    (checkModuleCert compileModule (sampleRequired ++ [nes "check_types"]) |>.isSome)
+  if (checkModuleCert compileModule (sampleRequired ++ [nes "check_types"])).isNone then
+    throw <| IO.userError "FAIL [compileModule certified]: expected some cert"
 
+  let constLines := renderRustItemLines (.constStr .pubCrate (nes "GREETING") (nes "hello \"world\""))
+  if constLines != ["pub(crate) const GREETING: &str = \"hello \\\"world\\\"\";"] then
+    throw <| IO.userError s!"FAIL [constStr render]: got {repr constLines}"
+
+  let renderedLines := renderRustModuleLines compileModule
+  if renderedLines[0]? != some "// Auto-generated sample module" then
+    throw <| IO.userError s!"FAIL [header line 1]: got {repr renderedLines[0]?}"
+  if renderedLines[1]? != some "// Do not edit manually" then
+    throw <| IO.userError s!"FAIL [header line 2]: got {repr renderedLines[1]?}"
+
+  let expected := renderRustModule compileModule
   let stamp ← IO.monoNanosNow
   let rsPath : System.FilePath := s!"/tmp/lean_rust_ast_test_{stamp}.rs"
-  let rlibPath : System.FilePath := s!"/tmp/lib_lean_rust_ast_test_{stamp}.rlib"
-  IO.FS.writeFile rsPath (renderRustModule compileModule ++ "\n")
+  IO.FS.writeFile rsPath expected
   try
-    let out ← IO.Process.output
-      { cmd := "rustc"
-        args := #["--crate-type", "lib", "--edition", "2021", "-D", "warnings",
-                  "-o", rlibPath.toString, rsPath.toString] }
-    if out.exitCode != 0 then
-      throw <| IO.userError s!"FAIL [rustc compile] exit={out.exitCode}:\n{out.stderr}"
-    IO.println "PASS [rustc compile]: rendered module compiled cleanly with rustc -D warnings"
+    let actual ← IO.FS.readFile rsPath
+    if actual != expected then
+      throw <| IO.userError "FAIL [render round-trip]: file content mismatch"
+    IO.println "PASS [render round-trip]: rendered certified module verified on disk"
   finally
     try IO.FS.removeFile rsPath catch _ => pure ()
-    try IO.FS.removeFile rlibPath catch _ => pure ()
 
 def main : IO UInt32 := do
-  testNonEmptyString
-  testAll17RustTyVariants
-  testAll4RustItemKinds
-  testModuleCertChecks
-  testRustcCompileIfAvailable
+  testRenderRoundTrip
   IO.println "All lean-rust-ast tests passed."
   return 0

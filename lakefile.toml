@@ -1,6 +1,6 @@
 name = "lean_rust_ast"
 version = "0.1.0"
-defaultTargets = ["RustAst", "hello_module", "rust_ast_tests"]
+defaultTargets = ["RustAst", "HelloExample", "hello_module", "rust_ast_tests"]
 testDriver = "rust_ast_tests"
 
 [leanOptions]
@@ -10,6 +10,10 @@ warningAsError = true
 
 [[lean_lib]]
 name = "RustAst"
+
+[[lean_lib]]
+name = "HelloExample"
+roots = ["Examples.Hello"]
 
 [[lean_exe]]
 name = "hello_module"

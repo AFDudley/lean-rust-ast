@@ -6,7 +6,7 @@ A self-contained Lean 4 library for constructing Rust modules from typed AST nod
 
 When generating Rust code from Lean 4 specifications, concatenating raw source strings makes it easy to silently drop required declarations or accidentally emit `unsafe fn` items. `lean-rust-ast` replaces ad-hoc string templates with:
 
-- **`RustAst.NonEmptyString`** — a zero-dependency non-empty string type with compile-time literal construction (`ofLiteral`), total runtime parsing (`parse`), `DecidableEq`, and `LawfulBEq`.
+- **`RustAst.Types.Values`** — a zero-dependency validated non-empty string type (`NonEmptyString`) with a private constructor, compile-time literal construction (`ofLiteral`), total runtime parsing (`parse`), `DecidableEq`, and `LawfulBEq`.
 - **`RustAst.Ast`** — a closed, typed Rust AST (`RustVis`, `RustTy`, `RustSafety`, `RustField`, `RustParam`, `RustVariant`, `RustItem`, `RustModule`) with a pure, deterministic line renderer (`renderRustModuleLines`, `renderRustModule`).
 - **`RustAst.Cert`** — kernel-checked certificates (`ModuleCert`, `checkModuleCert`) that prove a module contains no `unsafe fn` declarations and renders every required top-level declaration name.
 

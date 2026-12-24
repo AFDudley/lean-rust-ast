@@ -1,4 +1,4 @@
-import RustAst.NonEmptyString
+import RustAst.Types.Values
 
 /-!
   `RustAst.Ast`: closed, typed Rust AST and deterministic line renderer.
