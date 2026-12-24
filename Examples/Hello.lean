@@ -13,7 +13,7 @@ private abbrev nes (s : String) (h : s ≠ "" := by decide) : NonEmptyString :=
 
 /-- Required top-level declarations for the sample module. -/
 def requiredDecls : List NonEmptyString :=
-  [nes "CRATE_BANNER", nes "Reading", nes "Status", nes "describe"]
+  [nes "CRATE_BANNER", nes "Reading", nes "Status", nes "describe", nes "inspect_parts"]
 
 /-- A typed Rust module containing a constant, struct, enum, and safe function. -/
 def helloModule : RustModule :=
@@ -41,6 +41,15 @@ def helloModule : RustModule :=
           , nes "    Status::Failed { reason } => Err(reason),"
           , nes "}"
           ]
+      , .fnDef .pub_ .safe (nes "inspect_parts")
+          [ { name := nes "r", ty := .ref .u32 }
+          , { name := nes "buf", ty := .ref (.slice .u16) }
+          , { name := nes "tag", ty := .array .u8 4 }
+          , { name := nes "single", ty := .tuple [.u8] }
+          , { name := nes "pair", ty := .tuple [.u64, .bool] }
+          ]
+          .unit
+          [ nes "let _ = (r, buf, tag, single, pair);" ]
       ] }
 
 /-- Kernel-checked safety and completeness certificate proved by `decide`. -/
