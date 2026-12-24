@@ -27,7 +27,8 @@ def RustItem.declName : RustItem → NonEmptyString
 def RustModule.declNames (m : RustModule) : List NonEmptyString :=
   m.items.map RustItem.declName
 
-/-- Kernel-checked certificate that `m` has no `unsafe fn` item and declares every name in `required`. -/
+/-- Kernel-checked certificate that `m` has no `unsafe fn` item and declares every name in `required`.
+    Enforces: INV-RAST-01 -/
 structure ModuleCert (m : RustModule) (required : List NonEmptyString) : Type where
   safe : m.isSafe = true
   complete : ∀ n ∈ required, n ∈ m.declNames
