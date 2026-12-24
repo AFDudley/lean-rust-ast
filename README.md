@@ -7,7 +7,7 @@ A self-contained Lean 4 library for constructing Rust modules from typed AST nod
 When generating Rust code from Lean 4 specifications, concatenating raw source strings makes it easy to silently drop required declarations or accidentally emit `unsafe fn` items. `lean-rust-ast` replaces ad-hoc string templates with:
 
 - **`RustAst.Types.Values`** — a zero-dependency validated non-empty string type (`NonEmptyString`) with a private constructor, compile-time literal construction (`ofLiteral`), total runtime parsing (`parse`), `DecidableEq`, and `LawfulBEq`.
-- **`RustAst.Ast`** — a closed, typed Rust AST (`RustVis`, `RustTy`, `RustSafety`, `RustField`, `RustParam`, `RustVariant`, `RustItem`, `RustModule`) with a pure, deterministic line renderer (`renderRustModuleLines`, `renderRustModule`).
+- **`RustAst.Ast`** — a closed, typed Rust AST (`RustVis`, `RustTy`, `RustSafety`, `RustField`, `RustParam`, `RustVariant`, `RustItem`, `RustModule`) with a total, kernel-reducible deterministic line renderer (`quoteRustString`, `splitLines`, `renderRustModuleLines`, `renderRustModule : RustModule → NonEmptyString`).
 - **`RustAst.Cert`** — kernel-checked certificates (`ModuleCert`, `checkModuleCert`) that prove a module contains no `unsafe fn` declarations and renders every required top-level declaration name.
 
 ## Installation
@@ -109,12 +109,13 @@ pub fn describe(reading: Reading, status: Status) -> Result<String, String> {
 
 All theorems are proved in the Lean 4 kernel with no `sorry` and no non-standard axioms:
 
-| Theorem | Statement | Scope & Honest Limits |
+| Theorem / Guarantee | Statement | Scope & Honest Limits |
 | --- | --- | --- |
-| `renderRustModule_nonempty` | `renderRustModule m ≠ ""` | Guaranteed because the module header always produces at least one `// ...` comment line. |
+| `renderRustModule` return type | `renderRustModule : RustModule → NonEmptyString` | Non-emptiness is guaranteed by construction: `splitLines` always yields at least one header line starting with `// `, and the rendered text ends with a single trailing newline. |
 | `safeModule_no_unsafe` | `m.isSafe = true → ∀ line ∈ renderRustModuleLines m, ¬ OpensUnsafeFn line` | Guarantees no rendered line begins with `unsafe fn `, `pub unsafe fn `, or `pub(crate) unsafe fn `. **Limit:** `fnDef` body lines, item names, and `RustTy.named` identifiers are caller-supplied `NonEmptyString` text, so `unsafe { ... }` blocks inside function bodies are out of scope. |
 | `ModuleCert.no_unsafe_lines` | `cert : ModuleCert m req → ∀ line ∈ renderRustModuleLines m, ¬ OpensUnsafeFn line` | Lifts `safeModule_no_unsafe` through a `ModuleCert`. Inherits the same body-text scope limit. |
 | `ModuleCert.required_rendered` | `cert : ModuleCert m req → n ∈ req → ∃ line ∈ renderRustModuleLines m, n.val.toList <:+: line.toList` | Guarantees every required item name is declared by `m` and appears in at least one rendered line, preventing silent item drops. **Limit:** certifies top-level declaration names and `fnDef` safety qualifiers only; it does not prove Rust type-checking, borrow-checking, or semantic equivalence of function bodies. |
+| `ModuleCert.required_in_rendered` | `cert : ModuleCert m req → n ∈ req → n.val.toList <:+: (renderRustModule m).val.toList` | Bridges `ModuleCert.required_rendered` through `String.intercalate "\n"` and the trailing newline so every required name is a substring of the rendered module text. Inherits the same scope limit. |
 
 ## Running Tests & Examples
 
@@ -122,8 +123,11 @@ All theorems are proved in the Lean 4 kernel with no `sorry` and no non-standard
 # Build library, tests, and example executable (warnings are errors)
 lake build
 
-# Run the test suite (includes rustc --crate-type lib check if rustc is on PATH)
+# Run the test suite (kernel proofs and compile-time checks)
 lake test
+
+# Verify the rendered example compiles cleanly with rustc -D warnings
+./scripts/verify_rustc.sh
 
 # Run the example executable and print generated Rust
 lake exe hello_module

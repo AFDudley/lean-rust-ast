@@ -7,7 +7,8 @@ import RustAst.Ast
   1. `m.isSafe = true` (no top-level `unsafe fn` item), lifted to rendered lines by
      `ModuleCert.no_unsafe_lines`.
   2. Every name in `required` is declared by some item in `m`, lifted to rendered lines by
-     `ModuleCert.required_rendered` so a dropped item cannot be certified.
+     `ModuleCert.required_rendered` and to the final rendered module string by
+     `ModuleCert.required_in_rendered`, so a dropped item cannot be certified.
 
   Certificates cover top-level `fnDef` safety qualifiers and declared item names only;
   they do not verify Rust type-checking, borrow-checking, or function-body semantics.
@@ -66,5 +67,41 @@ theorem ModuleCert.required_rendered {m : RustModule} {req : List NonEmptyString
     ∃ line ∈ renderRustModuleLines m, n.val.toList <:+: line.toList := by
   obtain ⟨_, hi, rfl⟩ := List.mem_map.mp (cert.complete n hn)
   exact (declName_subset_rendered hi).2
+
+private theorem intercalate_mem_isInfix (sep : String) {line : String} {lines : List String}
+    (h : line ∈ lines) : line.toList <:+: (String.intercalate sep lines).toList := by
+  induction lines with
+  | nil => cases h
+  | cons hd tl ih =>
+      cases tl with
+      | nil =>
+          simp only [List.mem_singleton] at h
+          subst h
+          rw [String.intercalate_singleton]
+          exact List.infix_refl line.toList
+      | cons hd2 tl2 =>
+          rw [String.intercalate_cons_cons]
+          simp only [String.toList_append]
+          cases h with
+          | head =>
+              exact List.IsInfix.trans (List.prefix_append _ _).isInfix (List.prefix_append _ _).isInfix
+          | tail _ htl =>
+              exact List.IsInfix.trans (ih htl) (List.suffix_append _ _).isInfix
+
+/-- Every required name appears as a substring of the rendered module text. -/
+theorem ModuleCert.required_in_rendered {m : RustModule} {req : List NonEmptyString}
+    (cert : ModuleCert m req) (n : NonEmptyString) (hn : n ∈ req) :
+    n.val.toList <:+: (renderRustModule m).val.toList := by
+  obtain ⟨line, hline, hin⟩ := cert.required_rendered n hn
+  have hbody : line.toList <:+: (String.intercalate "\n" (renderRustModuleLines m)).toList :=
+    intercalate_mem_isInfix "\n" hline
+  have htrail :
+      (String.intercalate "\n" (renderRustModuleLines m)).toList <:+:
+        (renderRustModule m).val.toList := by
+    change (String.intercalate "\n" (renderRustModuleLines m)).toList <:+:
+      (String.intercalate "\n" (renderRustModuleLines m) ++ "\n").toList
+    rw [String.toList_append]
+    exact (List.prefix_append _ _).isInfix
+  exact List.IsInfix.trans hin (List.IsInfix.trans hbody htrail)
 
 end RustAst

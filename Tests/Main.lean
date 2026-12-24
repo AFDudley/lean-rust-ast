@@ -95,8 +95,13 @@ private def rustTyCases : List (RustTy × String) :=
 example : rustTyCases.length = 17 := by decide
 example : rustTyCases.all (fun (ty, expected) => renderRustTy ty == expected) = true := by decide
 
--- All 4 RustItem kinds render to their expected source lines (`constStr` quoting uses
--- `@[extern]` `String.Internal.foldl` and is verified on rendered output in `testRenderRoundTrip`).
+-- All 4 RustItem kinds render to their expected source lines at compile time.
+example :
+    renderRustItemLines
+      (.constStr .pubCrate (nes "GREETING") (nes "hello \"world\"\\line\n\t\r\x01\x7f")) =
+      ["pub(crate) const GREETING: &str = \"hello \\\"world\\\"\\\\line\\n\\t\\r\\x01\\x7f\";"] := by
+  decide
+
 example :
     renderRustItemLines
       (.structDef .pub_ [nes "Debug"] (nes "Point")
@@ -145,55 +150,38 @@ example : unsafeModule.isSafe = false := by decide
 example : (checkModuleCert unsafeModule [nes "raw_copy"]).isNone = true := by decide
 example : (checkModuleCert unsafeModule []).isNone = true := by decide
 
--- Integration test: verify rendered certified Rust output round-trips cleanly through filesystem I/O.
-private def testRenderRoundTrip : IO Unit := do
-  let _ := sample_no_unsafe
-  let _ := sample_has_summarize
-  let _ := unsafeModule_opens_unsafe_fn
+private def compileModule : RustModule :=
+  { header := sampleModule.header
+    items := sampleModule.items ++
+      [ .fnDef .pub_ .safe (nes "check_types")
+          [ { name := nes "flag", ty := .bool }
+          , { name := nes "a", ty := .u8 }
+          , { name := nes "b", ty := .u32 }
+          , { name := nes "c", ty := .i16 }
+          , { name := nes "d", ty := .i32 }
+          , { name := nes "e", ty := .i64 }
+          , { name := nes "s", ty := .strRef }
+          , { name := nes "raw", ty := .byteSlice }
+          ]
+          .unit
+          [ nes "let _ = (flag, a, b, c, d, e, s, raw);" ]
+      ] }
 
-  let compileModule : RustModule :=
-    { header := sampleModule.header
-      items := sampleModule.items ++
-        [ .fnDef .pub_ .safe (nes "check_types")
-            [ { name := nes "flag", ty := .bool }
-            , { name := nes "a", ty := .u8 }
-            , { name := nes "b", ty := .u32 }
-            , { name := nes "c", ty := .i16 }
-            , { name := nes "d", ty := .i32 }
-            , { name := nes "e", ty := .i64 }
-            , { name := nes "s", ty := .strRef }
-            , { name := nes "raw", ty := .byteSlice }
-            ]
-            .unit
-            [ nes "let _ = (flag, a, b, c, d, e, s, raw);" ]
-        ] }
+-- Multiline header rendering check.
+example : (renderRustModuleLines compileModule)[0]? = some "// Auto-generated sample module" := by
+  decide
+example : (renderRustModuleLines compileModule)[1]? = some "// Do not edit manually" := by
+  decide
 
-  if (checkModuleCert compileModule (sampleRequired ++ [nes "check_types"])).isNone then
-    throw <| IO.userError "FAIL [compileModule certified]: expected some cert"
+-- compileModule certificate check.
+example : (checkModuleCert compileModule (sampleRequired ++ [nes "check_types"])).isSome = true := by
+  decide
 
-  let constLines := renderRustItemLines (.constStr .pubCrate (nes "GREETING") (nes "hello \"world\""))
-  if constLines != ["pub(crate) const GREETING: &str = \"hello \\\"world\\\"\";"] then
-    throw <| IO.userError s!"FAIL [constStr render]: got {repr constLines}"
-
-  let renderedLines := renderRustModuleLines compileModule
-  if renderedLines[0]? != some "// Auto-generated sample module" then
-    throw <| IO.userError s!"FAIL [header line 1]: got {repr renderedLines[0]?}"
-  if renderedLines[1]? != some "// Do not edit manually" then
-    throw <| IO.userError s!"FAIL [header line 2]: got {repr renderedLines[1]?}"
-
-  let expected := renderRustModule compileModule
-  let stamp ← IO.monoNanosNow
-  let rsPath : System.FilePath := s!"/tmp/lean_rust_ast_test_{stamp}.rs"
-  IO.FS.writeFile rsPath expected
-  try
-    let actual ← IO.FS.readFile rsPath
-    if actual != expected then
-      throw <| IO.userError "FAIL [render round-trip]: file content mismatch"
-    IO.println "PASS [render round-trip]: rendered certified module verified on disk"
-  finally
-    try IO.FS.removeFile rsPath catch _ => pure ()
+-- Full rendered output retains every required declaration name.
+private theorem sample_summarize_in_rendered :
+    (nes "summarize").val.toList <:+: (renderRustModule sampleModule).val.toList :=
+  sampleCert.required_in_rendered (nes "summarize") (by decide)
 
 def main : IO UInt32 := do
-  testRenderRoundTrip
   IO.println "All lean-rust-ast tests passed."
   return 0

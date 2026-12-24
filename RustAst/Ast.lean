@@ -120,10 +120,69 @@ private def renderVariantLine (v : RustVariant) : String :=
   v.name.val ++ if v.fields.isEmpty then "," else
     " { " ++ ", ".intercalate (v.fields.map fun f => renderBinding f.name f.ty) ++ " },"
 
+/-- Convert a nibble (`0..15`) to its lowercase hexadecimal digit. -/
+private def hexDigit (n : Nat) : Char :=
+  if n < 10 then
+    Char.ofNat ('0'.toNat + n)
+  else
+    Char.ofNat ('a'.toNat + (n - 10))
+
+/-- Named single-character Rust string-literal escapes. -/
+private def rustEscapeTable : List (Char × List Char) :=
+  [ ('\\', ['\\', '\\'])
+  , ('"', ['\\', '"'])
+  , ('\n', ['\\', 'n'])
+  , ('\r', ['\\', 'r'])
+  , ('\t', ['\\', 't'])
+  ]
+
+/-- Escape a single character for use inside a Rust double-quoted string literal. -/
+private def escapeRustChar (c : Char) : List Char :=
+  match rustEscapeTable.lookup c with
+  | some escaped => escaped
+  | none =>
+      let n := c.toNat
+      if n < 0x20 ∨ c = '\x7f' then
+        ['\\', 'x', hexDigit (n / 16), hexDigit (n % 16)]
+      else
+        [c]
+
+/-- Quote a string as a Rust string literal (total, kernel-reducible). -/
+def quoteRustString (s : String) : String :=
+  String.ofList ('"' :: s.toList.flatMap escapeRustChar ++ ['"'])
+
+private def splitLinesChars : List Char → List (List Char)
+  | [] => [[]]
+  | '\n' :: cs => [] :: splitLinesChars cs
+  | c :: cs =>
+      match splitLinesChars cs with
+      | [] => [[c]]
+      | cur :: rest => (c :: cur) :: rest
+
+/-- Split a string on `'\n'`, matching `String.splitOn "\n"` (total, kernel-reducible). -/
+def splitLines (s : String) : List String :=
+  (splitLinesChars s.toList).map String.ofList
+
+private theorem splitLinesChars_ne_nil (cs : List Char) : splitLinesChars cs ≠ [] := by
+  induction cs with
+  | nil => simp [splitLinesChars]
+  | cons c cs ih =>
+      by_cases h : c = '\n'
+      · subst h
+        simp [splitLinesChars]
+      · cases cs' : splitLinesChars cs with
+        | nil => exact absurd cs' ih
+        | cons cur rest =>
+            simp [splitLinesChars, cs']
+
+private theorem splitLines_ne_nil (s : String) : splitLines s ≠ [] := by
+  unfold splitLines
+  simp [splitLinesChars_ne_nil]
+
 /-- Render one top-level item as source lines. -/
 def renderRustItemLines : RustItem → List String
   | .constStr v n s =>
-      [renderRustVis v ++ "const " ++ n.val ++ ": &str = " ++ s.val.quote ++ ";"]
+      [renderRustVis v ++ "const " ++ n.val ++ ": &str = " ++ quoteRustString s.val ++ ";"]
   | .structDef v ds n fs =>
       renderBlock ds (renderRustVis v ++ "struct " ++ n.val)
         (fs.map fun f => renderRustVis f.vis ++ renderBinding f.name f.ty ++ ",")
@@ -137,18 +196,36 @@ def renderRustItemLines : RustItem → List String
 
 /-- Render a module as source lines: header comment, then each item separated by a blank line. -/
 def renderRustModuleLines (m : RustModule) : List String :=
-  (m.header.val.splitOn "\n").map ("// " ++ ·) ++ m.items.flatMap ("" :: renderRustItemLines ·)
+  (splitLines m.header.val).map ("// " ++ ·) ++ m.items.flatMap ("" :: renderRustItemLines ·)
 
-/-- Render a module as source text. -/
-def renderRustModule (m : RustModule) : String :=
-  String.intercalate "\n" (renderRustModuleLines m)
+private theorem renderRustModule_body_ne_empty (m : RustModule) :
+    String.intercalate "\n" (renderRustModuleLines m) ≠ "" := by
+  unfold renderRustModuleLines
+  cases hsplit : splitLines m.header.val with
+  | nil => exact absurd hsplit (splitLines_ne_nil m.header.val)
+  | cons h t =>
+      cases hrest : t.map ("// " ++ ·) ++ m.items.flatMap ("" :: renderRustItemLines ·) with
+      | nil =>
+          simp only [List.map_cons, List.cons_append, hrest, String.intercalate_singleton]
+          intro heq
+          have := congrArg String.toList heq
+          simp at this
+      | cons r rs =>
+          simp only [List.map_cons, List.cons_append, hrest, String.intercalate_cons_cons]
+          intro heq
+          have := congrArg String.toList heq
+          simp at this
 
-/-- Rendered modules are always non-empty: `splitOn` yields at least one header line starting with `// `. -/
-theorem renderRustModule_nonempty (m : RustModule) : renderRustModule m ≠ "" := by
-  have h s t b i j r : String.splitOnAux s t b i j r ≠ [] := by
-    fun_induction String.splitOnAux <;> simp_all
-  rcases hl : String.splitOnAux m.header.val "\n" 0 0 0 [] with _ | ⟨a, _ | _⟩ <;>
-    cases hi : m.items <;> simp_all [renderRustModule, renderRustModuleLines, String.splitOn]
+/-- Render a module as non-empty source text with a trailing newline. -/
+def renderRustModule (m : RustModule) : NonEmptyString :=
+  NonEmptyString.ofLiteral
+    (String.intercalate "\n" (renderRustModuleLines m) ++ "\n")
+    (by
+      intro heq
+      have hlist := congrArg String.toList heq
+      simp only [String.toList_append, String.toList_empty, List.append_eq_nil_iff,
+        String.toList_eq_nil_iff] at hlist
+      exact renderRustModule_body_ne_empty m hlist.1)
 
 /-- True iff no top-level item in `m` is an `unsafe fn`. -/
 def RustModule.isSafe (m : RustModule) : Bool :=
