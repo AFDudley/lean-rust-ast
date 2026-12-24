@@ -22,8 +22,8 @@ def RustItem.declName : RustItem → NonEmptyString
   | .structDef _ _ n _
   | .enumDef _ _ n _
   | .fnDef _ _ n _ _ _ => n
-  | .useDecl _ p none => p
-  | .useDecl _ _ (some a) => a
+  | .useDecl _ p .unaliased => p
+  | .useDecl _ _ (.aliased a) => a
 
 /-- Top-level declaration names in a module, in item order. -/
 def RustModule.declNames (m : RustModule) : List NonEmptyString :=

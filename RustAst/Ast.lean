@@ -90,6 +90,12 @@ structure RustVariant where
   fields : List RustField
   deriving BEq, DecidableEq
 
+/-- Aliasing mode for a Rust `use` declaration. -/
+inductive RustUseAlias
+  | unaliased
+  | aliased (name : NonEmptyString)
+  deriving Repr, BEq, DecidableEq
+
 /-- Top-level Rust items. -/
 inductive RustItem
   | constStr (vis : RustVis) (name val : NonEmptyString)
@@ -99,7 +105,7 @@ inductive RustItem
       (variants : List RustVariant)
   | fnDef (vis : RustVis) (safety : RustSafety) (name : NonEmptyString) (params : List RustParam)
       (ret : RustTy) (bodyLines : List NonEmptyString)
-  | useDecl (vis : RustVis) (path : NonEmptyString) (alias : Option NonEmptyString := none)
+  | useDecl (vis : RustVis) (path : NonEmptyString) (alias : RustUseAlias := .unaliased)
   deriving BEq, DecidableEq
 
 /-- A Rust module: `header` is comment text, rendered behind `// ` on each line. -/
@@ -241,9 +247,9 @@ def renderRustItemLines : RustItem → List String
         ++ (if s matches .unsafe_ then "unsafe fn " else "fn ") ++ n.val ++ "("
         ++ ", ".intercalate (ps.map fun p => renderBinding p.name p.ty) ++ ") -> " ++ renderRustTy r)
         (body.map (·.val))
-  | .useDecl v p none =>
+  | .useDecl v p .unaliased =>
       [renderRustVis v ++ "use " ++ p.val ++ ";"]
-  | .useDecl v p (some a) =>
+  | .useDecl v p (.aliased a) =>
       [renderRustVis v ++ "use " ++ p.val ++ " as " ++ a.val ++ ";"]
 
 /-- Render a module as source lines: header comment, then each item separated by a blank line. -/
