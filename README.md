@@ -132,3 +132,5 @@ lake exe hello_module
 ## License
 
 Copyright (c) 2026 Arthur Frederick Dudley. All rights reserved.
+
+If you would like to request a different license, please open an issue or contact the author directly.
