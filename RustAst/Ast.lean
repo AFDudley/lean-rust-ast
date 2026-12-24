@@ -99,6 +99,7 @@ inductive RustItem
       (variants : List RustVariant)
   | fnDef (vis : RustVis) (safety : RustSafety) (name : NonEmptyString) (params : List RustParam)
       (ret : RustTy) (bodyLines : List NonEmptyString)
+  | useDecl (vis : RustVis) (path : NonEmptyString) (alias : Option NonEmptyString := none)
   deriving BEq, DecidableEq
 
 /-- A Rust module: `header` is comment text, rendered behind `// ` on each line. -/
@@ -240,6 +241,10 @@ def renderRustItemLines : RustItem → List String
         ++ (if s matches .unsafe_ then "unsafe fn " else "fn ") ++ n.val ++ "("
         ++ ", ".intercalate (ps.map fun p => renderBinding p.name p.ty) ++ ") -> " ++ renderRustTy r)
         (body.map (·.val))
+  | .useDecl v p none =>
+      [renderRustVis v ++ "use " ++ p.val ++ ";"]
+  | .useDecl v p (some a) =>
+      [renderRustVis v ++ "use " ++ p.val ++ " as " ++ a.val ++ ";"]
 
 /-- Render a module as source lines: header comment, then each item separated by a blank line. -/
 def renderRustModuleLines (m : RustModule) : List String :=
@@ -290,7 +295,7 @@ theorem safeModule_no_unsafe (m : RustModule) (h : m.isSafe = true) :
   · cases v <;> simp [renderRustVis] at hv
   · have hs := List.all_eq_true.mp h i hi
     revert line
-    rcases i with ⟨w⟩ | ⟨w⟩ | ⟨w⟩ | ⟨w, _ | _⟩ <;> cases v <;> cases w <;>
+    rcases i with ⟨w⟩ | ⟨w⟩ | ⟨w⟩ | ⟨w, _ | _⟩ | ⟨w, _, _ | _⟩ <;> cases v <;> cases w <;>
       simp +contextual [renderRustItemLines, renderBlock, renderRustVis, or_imp] at hs ⊢
 
 end RustAst

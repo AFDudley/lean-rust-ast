@@ -22,6 +22,8 @@ def RustItem.declName : RustItem → NonEmptyString
   | .structDef _ _ n _
   | .enumDef _ _ n _
   | .fnDef _ _ n _ _ _ => n
+  | .useDecl _ p none => p
+  | .useDecl _ _ (some a) => a
 
 /-- Top-level declaration names in a module, in item order. -/
 def RustModule.declNames (m : RustModule) : List NonEmptyString :=
@@ -53,7 +55,7 @@ theorem ModuleCert.declName_subset_rendered {m : RustModule} {i : RustItem}
     i.declName ∈ m.declNames ∧
       ∃ line ∈ renderRustModuleLines m, i.declName.val.toList <:+: line.toList := by
   refine ⟨List.mem_map_of_mem hi, ?_⟩
-  rcases i with _ | ⟨_, _ | _⟩ | ⟨_, _ | _⟩ | ⟨_, _ | _⟩ <;>
+  rcases i with _ | ⟨_, _ | _⟩ | ⟨_, _ | _⟩ | ⟨_, _ | _⟩ | ⟨_, _, _ | _⟩ <;>
     refine ⟨?_, List.mem_append_right _ (List.mem_flatMap.mpr ⟨_, hi, .tail _ ?_⟩), ?_⟩ <;>
     first | (refine .tail _ ?_; exact .head _) | exact .head _ | skip
   all_goals
