@@ -44,7 +44,7 @@ def helloModule : RustModule :=
       , .fnDef .pub_ .safe (nes "inspect_parts")
           [ { name := nes "r", ty := .ref .u32 }
           , { name := nes "buf", ty := .ref (.slice .u16) }
-          , { name := nes "tag", ty := .array .u8 4 }
+          , { name := nes "tag", ty := .array .u8 (.ofLiteral 4) }
           , { name := nes "single", ty := .tuple [.u8] }
           , { name := nes "pair", ty := .tuple [.u64, .bool] }
           ]

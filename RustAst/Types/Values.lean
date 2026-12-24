@@ -64,4 +64,13 @@ theorem parse_val {s : String} {nes : NonEmptyString} (h : parse s = some nes) :
 
 end NonEmptyString
 
+/-- A validated Rust fixed-array length (`< 2^64`). -/
+structure ArrayLen where
+  private mk ::
+  val : Nat
+  lt_bound : val < 2 ^ 64
+  deriving BEq, DecidableEq, Repr
+def ArrayLen.ofLiteral (n : Nat) (h : n < 2 ^ 64 := by decide) : ArrayLen := ⟨n, h⟩
+def ArrayLen.parse (n : Nat) : Option ArrayLen := if h : n < 2 ^ 64 then some ⟨n, h⟩ else none
+
 end RustAst

@@ -41,41 +41,29 @@ inductive RustTy
   | ref (elem : RustTy)
   | mutRef (elem : RustTy)
   | slice (elem : RustTy)
-  | array (elem : RustTy) (len : Nat)
+  | array (elem : RustTy) (len : ArrayLen)
   | tuple (elems : List RustTy)
-  deriving Repr
 
 mutual
-private def RustTy.beq : RustTy → RustTy → Bool
-  | .unit, .unit | .bool, .bool | .u8, .u8 | .u16, .u16 | .u32, .u32 | .u64, .u64
-  | .i16, .i16 | .i32, .i32 | .i64, .i64 | .usize, .usize | .strRef, .strRef
-  | .string, .string | .byteSlice, .byteSlice => true
-  | .named a, .named b => a == b
-  | .vec a, .vec b | .option a, .option b | .ref a, .ref b
-  | .mutRef a, .mutRef b | .slice a, .slice b => a.beq b
-  | .result a₁ a₂, .result b₁ b₂ => a₁.beq b₁ && a₂.beq b₂
-  | .array a n, .array b m => a.beq b && n == m
-  | .tuple xs, .tuple ys => RustTy.beqList xs ys
-  | _, _ => false
-private def RustTy.beqList : List RustTy → List RustTy → Bool
-  | [], [] => true
-  | a :: xs, b :: ys => a.beq b && RustTy.beqList xs ys
-  | _, _ => false
+private def RustTy.decEq (a b : RustTy) : Decidable (a = b) := by
+  cases a <;> cases b <;> first
+    | exact isTrue rfl
+    | (refine isFalse ?_; intro h; cases h; done)
+    | (rename_i a₁ a₂ b₁ b₂; haveI := a₁.decEq b₁; haveI := a₂.decEq b₂;
+        exact decidable_of_iff (a₁ = b₁ ∧ a₂ = b₂) (by simp))
+    | (rename_i a n b m; haveI := a.decEq b; exact decidable_of_iff (a = b ∧ n = m) (by simp))
+    | (rename_i a b; exact decidable_of_iff (a = b) (by simp))
+    | (rename_i a b; haveI := a.decEq b; exact decidable_of_iff (a = b) (by simp))
+    | (rename_i xs ys; haveI := RustTy.decEqList xs ys; exact decidable_of_iff (xs = ys) (by simp))
+private def RustTy.decEqList : (xs ys : List RustTy) → Decidable (xs = ys)
+  | [], [] => isTrue rfl
+  | a :: xs, b :: ys =>
+      letI := a.decEq b; letI := RustTy.decEqList xs ys
+      decidable_of_iff (a = b ∧ xs = ys) (by simp)
+  | [], _ :: _ | _ :: _, [] => isFalse (by simp)
 end
-
-mutual
-private theorem RustTy.beq_iff (x y : RustTy) : x.beq y = true ↔ x = y := by
-  unfold RustTy.beq; split <;> simp <;> first
-    | (try intro _); rw [RustTy.beq_iff, RustTy.beq_iff]
-    | (try intro _); exact RustTy.beq_iff _ _
-    | exact RustTy.beqList_iff _ _
-    | (rintro rfl; cases x <;> grind)
-private theorem RustTy.beqList_iff : ∀ xs ys, RustTy.beqList xs ys = true ↔ xs = ys
-  | a :: xs, b :: ys => by simp [RustTy.beqList, RustTy.beq_iff a b, RustTy.beqList_iff xs ys]
-  | [], [] | [], _ :: _ | _ :: _, [] => by simp [RustTy.beqList]
-end
-instance : BEq RustTy := ⟨RustTy.beq⟩
-instance : DecidableEq RustTy := fun a b => decidable_of_iff (a.beq b = true) (RustTy.beq_iff a b)
+instance : DecidableEq RustTy := RustTy.decEq
+instance : BEq RustTy := ⟨fun a b => decide (a = b)⟩
 
 /-- Function safety qualifier. -/
 inductive RustSafety
@@ -88,19 +76,19 @@ structure RustField where
   vis : RustVis
   name : NonEmptyString
   ty : RustTy
-  deriving Repr, BEq, DecidableEq
+  deriving BEq, DecidableEq
 
 /-- Function parameter. -/
 structure RustParam where
   name : NonEmptyString
   ty : RustTy
-  deriving Repr, BEq, DecidableEq
+  deriving BEq, DecidableEq
 
 /-- Enum variant; an empty `fields` list renders a unit variant. -/
 structure RustVariant where
   name : NonEmptyString
   fields : List RustField
-  deriving Repr, BEq, DecidableEq
+  deriving BEq, DecidableEq
 
 /-- Top-level Rust items. -/
 inductive RustItem
@@ -111,13 +99,13 @@ inductive RustItem
       (variants : List RustVariant)
   | fnDef (vis : RustVis) (safety : RustSafety) (name : NonEmptyString) (params : List RustParam)
       (ret : RustTy) (bodyLines : List NonEmptyString)
-  deriving Repr, BEq, DecidableEq
+  deriving BEq, DecidableEq
 
 /-- A Rust module: `header` is comment text, rendered behind `// ` on each line. -/
 structure RustModule where
   header : NonEmptyString
   items : List RustItem
-  deriving Repr, BEq, DecidableEq
+  deriving BEq, DecidableEq
 
 /-- Visibility prefix, including its trailing space when non-empty. -/
 def renderRustVis : RustVis → String
@@ -148,7 +136,7 @@ def renderRustTy : RustTy → String
   | .ref t => "&" ++ renderRustTy t
   | .mutRef t => "&mut " ++ renderRustTy t
   | .slice t => "[" ++ renderRustTy t ++ "]"
-  | .array t n => "[" ++ renderRustTy t ++ "; " ++ toString n ++ "]"
+  | .array t n => "[" ++ renderRustTy t ++ "; " ++ toString n.val ++ "]"
   | .tuple [] => "()"
   | .tuple [t] => "(" ++ renderRustTy t ++ ",)"
   | .tuple ts => "(" ++ ", ".intercalate (renderRustTyList ts) ++ ")"
@@ -156,6 +144,9 @@ private def renderRustTyList : List RustTy → List String
   | [] => []
   | t :: ts => renderRustTy t :: renderRustTyList ts
 end
+
+instance : Repr RustTy := ⟨fun t p => Repr.addAppParen ("RustTy " ++ repr (renderRustTy t)) p⟩
+deriving instance Repr for RustField, RustParam, RustVariant, RustItem, RustModule
 
 /-- Every Rust type expression renders to a non-empty string. -/
 theorem renderRustTy_ne_empty (t : RustTy) : renderRustTy t ≠ "" := by
